@@ -1,7 +1,3 @@
-data "aws_vpc" "default" {
-  default = true
-}
-
 data "aws_ami" "ubuntu_24_04" {
   most_recent = true
   owners      = ["099720109477"] # Canonical
@@ -17,27 +13,22 @@ data "aws_ami" "ubuntu_24_04" {
   }
 }
 
-# Generate SSH Key Pair locally and register with AWS EC2
-resource "tls_private_key" "ec2_ssh" {
-  algorithm = "ED25519"
+locals {
+  vpc_id    = "vpc-01e998b642b5aab9e"
+  subnet_id = "subnet-01aff5c5410bb636f"
 }
 
+# Register your permanent local ED25519 public key with AWS EC2
 resource "aws_key_pair" "order_engine_key" {
   key_name   = "order-engine-deployer-key"
-  public_key = tls_private_key.ec2_ssh.public_key_openssh
+  public_key = file("${path.module}/order-engine-key.pub")
 }
 
-resource "local_sensitive_file" "private_key_pem" {
-  content         = tls_private_key.ec2_ssh.private_key_openssh
-  filename        = "${path.module}/order-engine-key.pem"
-  file_permission = "0600"
-}
-
-# Minimal Security Group (zero NAT Gateways or Load Balancers -> low cost)
+# Security Group
 resource "aws_security_group" "order_engine_sg" {
   name        = "order-engine-ec2-sg"
   description = "Security group for Distributed Order Engine EC2 host"
-  vpc_id      = data.aws_vpc.default.id
+  vpc_id      = local.vpc_id
 
   ingress {
     description = "SSH access"
@@ -72,7 +63,7 @@ resource "aws_security_group" "order_engine_sg" {
   }
 
   egress {
-    description = "Allow all outbound traffic (Docker Hub pulls, apt)"
+    description = "Allow all outbound traffic"
     from_port   = 0
     to_port     = 0
     protocol    = "-1"
@@ -88,6 +79,7 @@ resource "aws_instance" "order_engine_host" {
   ami                         = data.aws_ami.ubuntu_24_04.id
   instance_type               = var.instance_type
   key_name                    = aws_key_pair.order_engine_key.key_name
+  subnet_id                   = local.subnet_id
   vpc_security_group_ids      = [aws_security_group.order_engine_sg.id]
   associate_public_ip_address = true
 
