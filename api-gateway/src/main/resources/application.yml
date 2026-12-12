@@ -11,8 +11,6 @@ spring:
           public-key-location: classpath:certs/public.pem
   cloud:
     gateway:
-      default-filters:
-        - TokenRelay=
       routes:
         - id: order-service
           uri: ${ORDER_SERVICE_URL:http://order-service:8081}
