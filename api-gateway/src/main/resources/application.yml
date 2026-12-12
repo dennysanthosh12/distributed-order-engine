@@ -1,0 +1,33 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: api-gateway
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          public-key-location: classpath:certs/public.pem
+  cloud:
+    gateway:
+      default-filters:
+        - TokenRelay=
+      routes:
+        - id: order-service
+          uri: ${ORDER_SERVICE_URL:http://order-service:8081}
+          predicates:
+            - Path=/api/v1/orders/**
+        - id: inventory-service
+          uri: ${INVENTORY_SERVICE_URL:http://inventory-service:8082}
+          predicates:
+            - Path=/api/v1/inventory/**
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      show-details: always

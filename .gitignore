@@ -63,3 +63,6 @@ Thumbs.db
 *.log
 logs/
 project-spec.pdf
+
+!infra/keys/public.pem
+!**/src/main/resources/certs/public.pem
