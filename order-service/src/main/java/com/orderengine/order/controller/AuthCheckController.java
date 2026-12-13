@@ -1,4 +1,4 @@
-package com.orderengine.order.api;
+package com.orderengine.order.controller;
 
 import com.orderengine.contracts.security.SecurityPrincipalUtils;
 import org.springframework.security.access.prepost.PreAuthorize;
