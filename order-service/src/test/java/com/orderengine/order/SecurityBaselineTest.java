@@ -1,7 +1,8 @@
 package com.orderengine.order;
 
-import com.orderengine.order.api.AuthCheckController;
 import com.orderengine.order.config.ResourceServerSecurityConfig;
+import com.orderengine.order.controller.AuthCheckController;
+
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;

@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -35,5 +36,19 @@ public class InventoryController {
     @PreAuthorize("hasAnyRole('CUSTOMER', 'ADMIN', 'SERVICE')")
     public ResponseEntity<SkuResponse> getSku(@PathVariable String skuId) {
         return ResponseEntity.ok(inventoryService.getSku(skuId));
+    }
+    
+    @PostMapping("/skus/{skuId}/reserve-benchmark")
+    @PreAuthorize("hasAnyRole('ADMIN', 'SERVICE')")
+    public ResponseEntity<SkuResponse> reserveBenchmark(
+            @PathVariable String skuId,
+            @RequestParam(defaultValue = "PESSIMISTIC") String mode,
+            @RequestParam(defaultValue = "1") int qty) {
+
+        SkuResponse updated = "OPTIMISTIC".equalsIgnoreCase(mode)
+                ? inventoryService.reserveStockOptimistic(skuId, qty)
+                : inventoryService.reserveStockPessimistic(skuId, qty);
+
+        return ResponseEntity.ok(updated);
     }
 }
