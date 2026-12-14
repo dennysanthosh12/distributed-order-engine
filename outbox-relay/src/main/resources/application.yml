@@ -4,9 +4,26 @@ server:
 spring:
   application:
     name: outbox-relay
-  autoconfigure:
-    exclude:
-      - org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: all
+      retries: 3
+      properties:
+        enable.idempotence: true
+
+outbox:
+  db:
+    host: ${POSTGRES_HOST:localhost}
+    port: ${POSTGRES_PORT:5432}
+    username: ${POSTGRES_USER:orderengine}
+    password: ${POSTGRES_PASSWORD:orderengine_dev_pass}
+  relay:
+    poll-interval-ms: 500
+    batch-size: 50
+    max-retries: 5
 
 management:
   endpoints:
