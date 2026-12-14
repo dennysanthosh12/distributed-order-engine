@@ -29,8 +29,8 @@ public class OrderService {
     }
 
     @Transactional
-    public OrderResponse createOrder(CreateOrderRequest request, Jwt jwt) {
-        String customerId = jwt.getSubject();
+    public OrderResponse createOrder(CreateOrderRequest request) {
+    	String customerId = SecurityPrincipalUtils.currentSubject();
         Order order = new Order(UUID.randomUUID(), customerId, request.getCurrency());
 
         for (OrderItemDto item : request.getItems()) {
