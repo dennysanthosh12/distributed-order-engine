@@ -53,6 +53,16 @@ public class Order {
 
     @OneToMany(mappedBy = "order", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<OrderItem> items = new ArrayList<>();
+    
+    @Column(name = "reservation_id", length = 64)
+    private String reservationId;
+
+    @Column(name = "payment_id", length = 64)
+    private String paymentId;
+
+    @Column(name = "payment_method_token", length = 128)
+    private String paymentMethodToken;
+    
 
     protected Order() {
     }
@@ -122,4 +132,37 @@ public class Order {
     public List<OrderItem> getItems() {
         return items;
     }
+    
+    public String getReservationId() {
+        return reservationId;
+    }
+
+    public void setReservationId(String reservationId) {
+        this.reservationId = reservationId;
+    }
+
+    public String getPaymentId() {
+        return paymentId;
+    }
+
+    public void setPaymentId(String paymentId) {
+        this.paymentId = paymentId;
+    }
+
+    public String getPaymentMethodToken() {
+        return paymentMethodToken;
+    }
+
+    public void setPaymentMethodToken(String paymentMethodToken) {
+        this.paymentMethodToken = paymentMethodToken;
+    }
+    
+    public void setStatus(OrderStatus status) {
+        this.status = status;
+    }
+
+    public void setFailureReason(String failureReason) {
+        this.failureReason = failureReason;
+    }
+
 }

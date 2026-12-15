@@ -36,6 +36,11 @@ public class OrderService {
         for (OrderItemDto item : request.getItems()) {
             order.addItem(item.getSkuId(), item.getQuantity(), item.getUnitPriceCents());
         }
+        
+        String token = (request.getPaymentMethodToken() == null || request.getPaymentMethodToken().isBlank())
+                ? "pm_tok_visa_4242"
+                : request.getPaymentMethodToken();
+        order.setPaymentMethodToken(token);
 
         Order saved = orderRepository.save(order);
 
