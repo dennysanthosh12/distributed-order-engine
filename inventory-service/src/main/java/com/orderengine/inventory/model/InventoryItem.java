@@ -18,13 +18,13 @@ public class InventoryItem {
     private String skuId;
 
     @Column(name = "total_quantity", nullable = false)
-    private int totalQuantity;
+    private long totalQuantity;
 
     @Column(name = "available_quantity", nullable = false)
-    private int availableQuantity;
+    private long availableQuantity;
 
     @Column(name = "reserved_quantity", nullable = false)
-    private int reservedQuantity;
+    private long reservedQuantity;
 
     @Column(name = "hold_ttl_seconds", nullable = false)
     private int holdTtlSeconds;
@@ -42,7 +42,7 @@ public class InventoryItem {
     protected InventoryItem() {
     }
 
-    public InventoryItem(String skuId, int totalQuantity, int holdTtlSeconds) {
+    public InventoryItem(String skuId, long totalQuantity, int holdTtlSeconds) {
         this.skuId = skuId;
         this.totalQuantity = totalQuantity;
         this.availableQuantity = totalQuantity;
@@ -77,16 +77,28 @@ public class InventoryItem {
         return skuId;
     }
 
-    public int getTotalQuantity() {
+    public long getTotalQuantity() {
         return totalQuantity;
     }
 
-    public int getAvailableQuantity() {
+    public void setTotalQuantity(long totalQuantity) {
+        this.totalQuantity = totalQuantity;
+    }
+
+    public long getAvailableQuantity() {
         return availableQuantity;
     }
 
-    public int getReservedQuantity() {
+    public void setAvailableQuantity(long availableQuantity) {
+        this.availableQuantity = availableQuantity;
+    }
+
+    public long getReservedQuantity() {
         return reservedQuantity;
+    }
+
+    public void setReservedQuantity(long reservedQuantity) {
+        this.reservedQuantity = reservedQuantity;
     }
 
     public int getHoldTtlSeconds() {
