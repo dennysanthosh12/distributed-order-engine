@@ -1,0 +1,1174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Distributed Order Execution &amp; Settlement Engine — Live Architecture</title>
+  <style>
+    :root {
+      --bg: #060b14;
+      --bg-2: #0b1424;
+      --panel: rgba(13, 22, 40, 0.88);
+      --border: #1e3254;
+      --cyan: #22d3ee;
+      --blue: #3b82f6;
+      --purple: #8b5cf6;
+      --amber: #f59e0b;
+      --green: #10b981;
+      --red: #ef4444;
+      --pink: #ec4899;
+      --text: #e2e8f0;
+      --muted: #8ca0c0;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Segoe UI', Inter, -apple-system, sans-serif;
+      background-color: var(--bg);
+      background-image:
+        radial-gradient(circle at 50% 0%, rgba(34, 211, 238, 0.12), transparent 55%),
+        radial-gradient(rgba(59, 130, 246, 0.12) 1px, transparent 1px);
+      background-size: 100% 100%, 28px 28px;
+      color: var(--text);
+      min-height: 100vh;
+    }
+
+    header {
+      padding: 16px 28px 12px;
+      border-bottom: 1px solid rgba(34, 211, 238, 0.18);
+      background: rgba(6, 11, 20, 0.9);
+      backdrop-filter: blur(12px);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      position: sticky;
+      top: 0;
+      z-index: 40;
+    }
+
+    .title-block h1 {
+      font-size: 1.35rem;
+      font-weight: 700;
+      color: #f8fafc;
+      letter-spacing: -0.01em;
+    }
+
+    .title-block .sub {
+      font-size: 0.84rem;
+      font-weight: 600;
+      color: var(--cyan);
+      margin-top: 2px;
+    }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .btn {
+      background: rgba(19, 31, 56, 0.9);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 7px 13px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 0.8rem;
+      font-weight: 600;
+      transition: all 0.18s ease;
+    }
+
+    .btn:hover { border-color: var(--cyan); box-shadow: 0 0 12px rgba(34, 211, 238, 0.25); }
+    .btn.primary { background: linear-gradient(135deg, #0284c7, #2563eb); border-color: var(--cyan); color: #fff; }
+    .btn.active { background: rgba(34, 211, 238, 0.18); border-color: var(--cyan); color: #fff; box-shadow: 0 0 14px rgba(34, 211, 238, 0.25); }
+
+    .tabs-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding: 12px 28px 0;
+      max-width: 1620px;
+      margin: 0 auto;
+    }
+
+    .main-wrap {
+      display: grid;
+      grid-template-columns: 1fr 330px;
+      gap: 16px;
+      padding: 14px 28px 28px;
+      max-width: 1620px;
+      margin: 0 auto;
+    }
+
+    @media (max-width: 1180px) {
+      .main-wrap { grid-template-columns: 1fr; }
+    }
+
+    .stage {
+      background: linear-gradient(180deg, rgba(11, 20, 36, 0.92), rgba(7, 12, 22, 0.96));
+      border: 1px solid rgba(34, 211, 238, 0.22);
+      border-radius: 16px;
+      padding: 10px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65), inset 0 0 40px rgba(34, 211, 238, 0.04);
+      position: relative;
+      overflow: hidden;
+    }
+
+    svg#scene {
+      width: 100%;
+      height: auto;
+      display: block;
+      user-select: none;
+    }
+
+    /* Circuit paths */
+    .track-base {
+      fill: none;
+      stroke: rgba(56, 189, 248, 0.15);
+      stroke-width: 2;
+      stroke-linejoin: round;
+    }
+
+    .track-glow {
+      fill: none;
+      stroke: var(--cyan);
+      stroke-width: 2.8;
+      stroke-linejoin: round;
+      filter: drop-shadow(0 0 6px rgba(34, 211, 238, 0.8));
+      stroke-dasharray: 8 6;
+      animation: flowDash 0.8s linear infinite;
+    }
+
+    .track-glow.red { stroke: var(--red); filter: drop-shadow(0 0 6px rgba(239, 68, 68, 0.85)); }
+    .track-glow.green { stroke: var(--green); filter: drop-shadow(0 0 6px rgba(16, 185, 129, 0.85)); }
+    .track-glow.amber { stroke: var(--amber); filter: drop-shadow(0 0 6px rgba(245, 158, 11, 0.85)); }
+    .track-glow.purple { stroke: var(--purple); filter: drop-shadow(0 0 6px rgba(139, 92, 246, 0.85)); }
+
+    @keyframes flowDash {
+      to { stroke-dashoffset: -28; }
+    }
+
+    /* Glassmorphic SVG cards */
+    .card-glass {
+      fill: rgba(15, 25, 46, 0.9);
+      stroke: #263d66;
+      stroke-width: 1.4;
+      rx: 12;
+      transition: all 0.25s ease;
+    }
+
+    .card-glass.glow-cyan { stroke: var(--cyan); stroke-width: 2; filter: drop-shadow(0 0 12px rgba(34, 211, 238, 0.45)); }
+    .card-glass.glow-blue { stroke: var(--blue); stroke-width: 2; filter: drop-shadow(0 0 12px rgba(59, 130, 246, 0.45)); }
+    .card-glass.glow-purple { stroke: var(--purple); stroke-width: 2; filter: drop-shadow(0 0 12px rgba(139, 92, 246, 0.45)); }
+    .card-glass.glow-amber { stroke: var(--amber); stroke-width: 2; filter: drop-shadow(0 0 12px rgba(245, 158, 11, 0.45)); }
+    .card-glass.glow-green { stroke: var(--green); stroke-width: 2; filter: drop-shadow(0 0 12px rgba(16, 185, 129, 0.45)); }
+    .card-glass.glow-red { stroke: var(--red); stroke-width: 2.2; filter: drop-shadow(0 0 14px rgba(239, 68, 68, 0.55)); }
+
+    .t-title { fill: #f8fafc; font-size: 13px; font-weight: 700; }
+    .t-sub { fill: #94a3b8; font-size: 10.5px; font-family: Consolas, monospace; }
+    .t-cyan { fill: #22d3ee; font-size: 10.5px; font-weight: 700; font-family: Consolas, monospace; }
+    .t-green { fill: #34d399; font-size: 10.5px; font-weight: 700; font-family: Consolas, monospace; }
+    .t-red { fill: #f87171; font-size: 10.5px; font-weight: 700; font-family: Consolas, monospace; }
+    .t-amber { fill: #fbbf24; font-size: 10.5px; font-weight: 700; font-family: Consolas, monospace; }
+
+    /* Side Inspector */
+    .side {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .side-box {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px 16px;
+    }
+
+    .side-box h2 {
+      font-size: 0.92rem;
+      color: #fff;
+      margin-bottom: 8px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .badge-step {
+      font-size: 0.72rem;
+      background: rgba(34, 211, 238, 0.16);
+      color: var(--cyan);
+      border: 1px solid rgba(34, 211, 238, 0.4);
+      padding: 2px 8px;
+      border-radius: 999px;
+    }
+
+    .narration {
+      background: rgba(6, 11, 20, 0.85);
+      border-left: 3px solid var(--cyan);
+      padding: 10px 12px;
+      border-radius: 8px;
+      font-size: 0.83rem;
+      line-height: 1.45;
+      margin-bottom: 10px;
+    }
+
+    .tl {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      max-height: 230px;
+      overflow-y: auto;
+    }
+
+    .tl-row {
+      font-size: 0.77rem;
+      padding: 6px 9px;
+      border-radius: 7px;
+      color: var(--muted);
+      cursor: pointer;
+      display: flex;
+      gap: 8px;
+      border: 1px solid transparent;
+    }
+
+    .tl-row:hover { background: rgba(30, 50, 84, 0.5); color: #fff; }
+    .tl-row.active {
+      background: rgba(34, 211, 238, 0.14);
+      border-color: rgba(34, 211, 238, 0.45);
+      color: #fff;
+      font-weight: 600;
+    }
+
+    .kv-list {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      font-family: Consolas, monospace;
+      font-size: 0.75rem;
+    }
+
+    .kv {
+      background: rgba(6, 11, 20, 0.85);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 10px;
+    }
+
+    .kv strong { color: var(--cyan); display: block; margin-bottom: 2px; }
+
+    #particleGroup { cursor: pointer; pointer-events: all; }
+    #particleGroup:hover #pTagBg { stroke-width: 2.5; filter: drop-shadow(0 0 12px rgba(34, 211, 238, 0.9)); }
+
+    /* Modals */
+    .modal-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(3, 7, 15, 0.8);
+      backdrop-filter: blur(6px);
+      z-index: 100;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-card {
+      background: #0d162a;
+      border: 1px solid rgba(34, 211, 238, 0.45);
+      border-radius: 16px;
+      width: 100%;
+      max-width: 960px;
+      max-height: 86vh;
+      display: flex;
+      flex-direction: column;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.75);
+      overflow: hidden;
+    }
+    .modal-head {
+      padding: 14px 20px;
+      background: #13203d;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .modal-head h3 { font-size: 1rem; color: #fff; }
+    .modal-body {
+      padding: 18px 20px;
+      overflow-y: auto;
+      font-size: 0.82rem;
+    }
+    pre.json-box {
+      background: #060b14;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+      color: #a5f3fc;
+      font-family: Consolas, monospace;
+      font-size: 0.8rem;
+      overflow-x: auto;
+      line-height: 1.5;
+    }
+    .db-section-title {
+      font-size: 0.88rem;
+      font-weight: 700;
+      color: var(--cyan);
+      margin: 14px 0 8px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+    .db-section-title:first-child { margin-top: 0; }
+    table.sample-tbl {
+      width: 100%;
+      border-collapse: collapse;
+      margin-bottom: 12px;
+      font-family: Consolas, monospace;
+      font-size: 0.75rem;
+      background: #060b14;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+    }
+    table.sample-tbl th {
+      background: #13203d;
+      color: #93c5fd;
+      text-align: left;
+      padding: 7px 10px;
+      border-bottom: 1px solid var(--border);
+    }
+    table.sample-tbl td {
+      padding: 7px 10px;
+      border-bottom: 1px solid rgba(30, 50, 84, 0.5);
+      color: #e2e8f0;
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="title-block">
+    <h1>Distributed Order Execution &amp; Settlement Engine</h1>
+    <div class="sub">Java 21 + Spring Boot 3 &bull; Transactional Outbox &bull; Orchestrated Saga</div>
+  </div>
+  <div class="controls">
+    <button class="btn primary" id="btnPlay">&#9646;&#9646; Pause</button>
+    <button class="btn" id="btnPrev">&larr; Prev</button>
+    <button class="btn" id="btnNext">Next &rarr;</button>
+    <button class="btn" id="btnReset">&#8634; Reset</button>
+    <button class="btn" id="btnSpeed">Speed: 1x</button>
+  </div>
+</header>
+
+<div class="tabs-bar">
+  <button class="btn active" data-sc="happy">1. End-to-End Happy Path</button>
+  <button class="btn" data-sc="rollback">2. Compensating Rollback Flow (Card Declined)</button>
+  <button class="btn" data-sc="nostock">3. Insufficient Stock (Early Abort)</button>
+  <button class="btn" data-sc="dedup">4. Idempotent Consumer (Duplicate Event)</button>
+  <button class="btn" data-sc="pending">5. Pending Roadmap (Redis + Cancel/Refund)</button>
+</div>
+
+<div class="main-wrap">
+  <div class="stage">
+    <svg id="scene" viewBox="0 0 1280 720">
+      <defs>
+        <filter id="glowBlur">
+          <feGaussianBlur stdDeviation="3" result="blur" />
+          <feMerge>
+            <feMergeNode in="blur" />
+            <feMergeNode in="SourceGraphic" />
+          </feMerge>
+        </filter>
+        <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#38bdf8" opacity="0.4" />
+        </marker>
+      </defs>
+
+      <!-- ==================== CIRCUIT BOARD TRACKS (NON-CROSSING) ==================== -->
+      <g id="tracks">
+        <!-- Client -> API Gateway -->
+        <path class="track-base" d="M 190 270 L 295 270" marker-end="url(#arr)" />
+        <!-- Gateway -> Order Service (Top) -->
+        <path class="track-base" d="M 380 230 L 380 125 L 470 125" marker-end="url(#arr)" />
+        <!-- Gateway -> Inventory Service (Bottom) -->
+        <path class="track-base" d="M 380 310 L 380 415 L 470 415" marker-end="url(#arr)" />
+        <!-- Order Service -> orders_db (ACID Tx) -->
+        <path class="track-base" d="M 590 165 L 590 545" marker-end="url(#arr)" />
+        <!-- Inventory Service -> inventory_db (ACID Tx) -->
+        <path class="track-base" d="M 650 455 L 650 545" marker-end="url(#arr)" />
+        <!-- Outbox Panel -> Outbox Relay -->
+        <path class="track-base" d="M 945 270 L 995 270" marker-end="url(#arr)" />
+        <!-- Outbox Relay -> Kafka Window -->
+        <path class="track-base" d="M 1055 320 L 1055 415" marker-end="url(#arr)" />
+        <!-- Kafka -> Payment Service -->
+        <path class="track-base" d="M 1110 170 L 1110 125 L 1020 125" marker-end="url(#arr)" />
+        <!-- Payment Service -> payments_db -->
+        <path class="track-base" d="M 1165 170 L 1165 545" marker-end="url(#arr)" />
+      </g>
+
+      <!-- ACTIVE ANIMATED TRACK -->
+      <path id="activeTrack" class="track-glow" d="" style="display:none;" />
+
+      <!-- ==================== LEFT: SNIPPET + CLIENT + GATEWAY ==================== -->
+
+      <!-- Terminal SNIPPET window -->
+      <g id="n-snippet">
+        <rect class="card-glass" x="28" y="34" width="205" height="118" />
+        <rect x="28" y="34" width="205" height="24" rx="8" fill="#16223b" />
+        <circle cx="44" cy="46" r="4" fill="#ef4444" />
+        <circle cx="57" cy="46" r="4" fill="#f59e0b" />
+        <circle cx="70" cy="46" r="4" fill="#10b981" />
+        <text class="t-sub" x="88" y="50">SNIPPET</text>
+        <text class="t-green" x="42" y="78">HTTP 201 Created</text>
+        <text class="t-cyan" x="42" y="98">JWT Token Verified</text>
+        <text class="t-sub" x="42" y="118" id="snippetStatus">status: PENDING</text>
+        <text class="t-sub" x="42" y="136">X-Request-ID: 4bf92f...</text>
+      </g>
+
+      <!-- Client (JWT Bearer) -->
+      <g id="n-client">
+        <rect class="card-glass glow-cyan" x="28" y="215" width="162" height="110" />
+        <!-- Glowing User + Search Icon -->
+        <circle cx="109" cy="248" r="14" fill="none" stroke="#22d3ee" stroke-width="2.2" />
+        <circle cx="109" cy="244" r="5" fill="#22d3ee" />
+        <path d="M 99 258 C 99 252, 119 252, 119 258" fill="#22d3ee" />
+        <text class="t-title" x="109" y="286" text-anchor="middle">Client</text>
+        <text class="t-cyan" x="109" y="305" text-anchor="middle">(JWT Bearer)</text>
+      </g>
+
+      <!-- API Gateway -->
+      <g id="n-gateway">
+        <rect class="card-glass glow-blue" x="295" y="230" width="170" height="80" />
+        <!-- Gateway Hub Icon -->
+        <rect x="310" y="250" width="26" height="38" rx="4" fill="#1e3a8a" stroke="#60a5fa" stroke-width="1.5" />
+        <circle cx="323" cy="262" r="3" fill="#22d3ee" />
+        <circle cx="323" cy="276" r="3" fill="#22d3ee" />
+        <text class="t-title" x="346" y="264">API Gateway</text>
+        <text class="t-sub" x="346" y="282">Spring Cloud :8080</text>
+        <text class="t-cyan" x="346" y="298">RS256 + Rate Limit</text>
+      </g>
+
+      <!-- ==================== CENTER-LEFT: MICROSERVICES ==================== -->
+
+      <!-- Order Service -->
+      <g id="n-order">
+        <rect class="card-glass glow-blue" x="470" y="75" width="225" height="90" />
+        <rect x="486" y="96" width="32" height="32" rx="7" fill="#1d4ed8" stroke="#60a5fa" stroke-width="1.5" />
+        <path d="M 495 112 L 501 118 L 511 106" fill="none" stroke="#fff" stroke-width="2.2" />
+        <text class="t-title" x="528" y="106">Order Service :8081</text>
+        <text class="t-sub" x="528" y="124">(Saga Orchestrator)</text>
+        <text class="t-cyan" x="486" y="150" id="orderBadge">Status: PENDING</text>
+      </g>
+
+      <!-- Inventory Service -->
+      <g id="n-inventory">
+        <rect class="card-glass glow-purple" x="470" y="365" width="225" height="90" />
+        <polygon points="502,385 516,393 516,409 502,417 488,409 488,393" fill="#6d28d9" stroke="#a78bfa" stroke-width="1.5" />
+        <text class="t-title" x="528" y="396">Inventory Service</text>
+        <text class="t-sub" x="528" y="414">:8082 (Stock Engine)</text>
+        <text class="t-green" x="488" y="440" id="invBadge">avail: 500 | res: 0</text>
+      </g>
+
+      <!-- ==================== CENTER-RIGHT: TRANSACTIONAL OUTBOX PANEL ==================== -->
+      <g id="n-outbox-panel">
+        <!-- Glowing Cyan Brackets -->
+        <path d="M 735 55 L 720 55 L 720 390 L 735 390" fill="none" stroke="#22d3ee" stroke-width="2.5" filter="url(#glowBlur)" />
+        <path d="M 930 55 L 945 55 L 945 390 L 930 390" fill="none" stroke="#22d3ee" stroke-width="2.5" filter="url(#glowBlur)" />
+        <text class="t-title" x="832" y="42" text-anchor="middle" fill="#22d3ee">Transactional Outbox Pattern</text>
+
+        <!-- Orders Mini Table -->
+        <rect class="card-glass" x="732" y="65" width="200" height="128" />
+        <text class="t-title" x="744" y="86">Orders</text>
+        <line x1="732" y1="95" x2="932" y2="95" stroke="#1e3254" />
+        <text class="t-sub" x="744" y="112">order_id  | status</text>
+        <text class="t-cyan" x="744" y="132" id="tblOrderRow1">7f8a...45 | PENDING</text>
+        <text class="t-sub" x="744" y="150">9b1c...12 | CONFIRMED</text>
+        <text class="t-sub" x="744" y="168">3e4d...89 | CANCELLED</text>
+
+        <!-- outbox_events Mini Table -->
+        <rect class="card-glass" x="732" y="210" width="200" height="165" />
+        <text class="t-title" x="744" y="232">outbox_events</text>
+        <line x1="732" y1="241" x2="932" y2="241" stroke="#1e3254" />
+        <text class="t-sub" x="744" y="258">event_type       | status</text>
+        <text class="t-amber" x="744" y="278" id="tblOutbox1">ReserveInventory | PENDING</text>
+        <text class="t-sub" x="744" y="298" id="tblOutbox2">AuthorizePayment | -</text>
+        <text class="t-sub" x="744" y="318" id="tblOutbox3">CommitInventory  | -</text>
+        <text class="t-sub" x="744" y="352" fill="#64748b">Same ACID Tx as orders!</text>
+      </g>
+
+      <!-- ==================== RIGHT: OUTBOX RELAY + PAYMENT + KAFKA ==================== -->
+
+      <!-- Payment Service -->
+      <g id="n-payment">
+        <rect class="card-glass glow-amber" x="1030" y="75" width="220" height="95" />
+        <rect x="1046" y="96" width="32" height="24" rx="4" fill="#b45309" stroke="#fbbf24" stroke-width="1.5" />
+        <line x1="1046" y1="104" x2="1078" y2="104" stroke="#451a03" stroke-width="4" />
+        <text class="t-title" x="1088" y="106">Payment Service</text>
+        <text class="t-sub" x="1088" y="124">:8083 (Settlement)</text>
+        <text class="t-amber" x="1046" y="152" id="payBadge">Status: READY</text>
+      </g>
+
+      <!-- Outbox Relay -->
+      <g id="n-relay">
+        <rect class="card-glass glow-cyan" x="995" y="215" width="165" height="105" />
+        <circle cx="1024" cy="245" r="12" fill="none" stroke="#22d3ee" stroke-width="2.5" stroke-dasharray="16 5" />
+        <text class="t-title" x="1044" y="244">Outbox Relay</text>
+        <text class="t-sub" x="1044" y="261">(Polling Worker)</text>
+        <rect x="1008" y="274" width="140" height="16" rx="4" fill="#091120" stroke="#1e3254" />
+        <text class="t-cyan" x="1078" y="285" text-anchor="middle" font-size="9">FOR UPDATE SKIP LOCKED</text>
+        <rect x="1008" y="294" width="140" height="16" rx="4" fill="#091120" stroke="#1e3254" />
+        <text class="t-sub" x="1078" y="305" text-anchor="middle" font-size="9">Poll Interval: 500ms</text>
+      </g>
+
+      <!-- Apache Kafka (KRaft) Window -->
+      <g id="n-kafka">
+        <rect class="card-glass" x="970" y="415" width="280" height="145" />
+        <rect x="970" y="415" width="280" height="26" rx="8" fill="#16223b" />
+        <circle cx="986" cy="428" r="4" fill="#ef4444" />
+        <circle cx="999" cy="428" r="4" fill="#f59e0b" />
+        <circle cx="1012" cy="428" r="4" fill="#10b981" />
+        <text class="t-title" x="1032" y="432" font-size="11.5">Apache Kafka (KRaft)</text>
+
+        <!-- Topic Pills -->
+        <rect x="990" y="454" width="240" height="24" rx="12" fill="#0b1424" stroke="#f59e0b" stroke-width="1.4" />
+        <text class="t-amber" x="1110" y="470" text-anchor="middle">order.commands</text>
+
+        <rect x="990" y="488" width="240" height="24" rx="12" fill="#0b1424" stroke="#3b82f6" stroke-width="1.4" />
+        <text class="t-cyan" x="1110" y="504" text-anchor="middle">inventory.events</text>
+
+        <rect x="990" y="522" width="240" height="24" rx="12" fill="#0b1424" stroke="#10b981" stroke-width="1.4" />
+        <text class="t-green" x="1110" y="538" text-anchor="middle">payment.events</text>
+      </g>
+
+      <!-- ==================== BOTTOM: POSTGRESQL DATABASES & PROCESSED EVENTS ==================== -->
+
+      <!-- orders_db -->
+      <g id="n-odb">
+        <rect class="card-glass" x="470" y="545" width="160" height="145" />
+        <ellipse cx="502" cy="566" rx="13" ry="5" fill="#3b82f6" />
+        <path d="M 489 566 L 489 582 C 489 586, 515 586, 515 582 L 515 566" fill="#1d4ed8" />
+        <text class="t-title" x="524" y="575">orders_db</text>
+        <text class="t-sub" x="484" y="604">&#10004; orders</text>
+        <text class="t-sub" x="484" y="622">&#10004; order_items</text>
+        <text class="t-sub" x="484" y="640">&#10004; outbox_events</text>
+        <text class="t-green" x="484" y="658">&#128737; processed_events</text>
+        <text class="t-sub" x="484" y="676" fill="#f472b6">- idempotency_records</text>
+      </g>
+
+      <!-- inventory_db -->
+      <g id="n-idb">
+        <rect class="card-glass" x="650" y="545" width="180" height="145" />
+        <ellipse cx="682" cy="566" rx="13" ry="5" fill="#8b5cf6" />
+        <path d="M 669 566 L 669 582 C 669 586, 695 586, 695 582 L 695 566" fill="#6d28d9" />
+        <text class="t-title" x="704" y="575">inventory_db</text>
+        <text class="t-sub" x="664" y="604">&#10004; inventory_items</text>
+        <text class="t-sub" x="664" y="622">&#10004; inventory_reservations</text>
+        <text class="t-sub" x="664" y="640">&#10004; outbox_events</text>
+        <text class="t-green" x="664" y="658">&#128737; processed_events</text>
+        <text class="t-cyan" x="664" y="676" id="lockNote">Lock: FOR UPDATE</text>
+      </g>
+
+      <!-- payments_db -->
+      <g id="n-pdb">
+        <rect class="card-glass" x="850" y="585" width="165" height="105" />
+        <ellipse cx="882" cy="606" rx="13" ry="5" fill="#10b981" />
+        <path d="M 869 606 L 869 622 C 869 626, 895 626, 895 622 L 895 606" fill="#047857" />
+        <text class="t-title" x="904" y="615">payments_db</text>
+        <text class="t-sub" x="864" y="642">&#10004; payments (UNIQUE)</text>
+        <text class="t-sub" x="864" y="658">&#10004; outbox_events</text>
+        <text class="t-green" x="864" y="674">&#128737; processed_events</text>
+      </g>
+
+      <!-- Compensating Rollback Summary Banner (visible on rollback) -->
+      <g id="rollbackBanner" style="display:none;">
+        <rect x="28" y="545" width="420" height="145" rx="12" fill="rgba(16, 185, 129, 0.1)" stroke="#10b981" stroke-width="1.8" />
+        <text class="t-title" x="46" y="572" fill="#34d399">Compensating Rollback: Zero Stock Leaked</text>
+        <text class="t-sub" x="46" y="598">1. Payment Declined (pm_tok_decline) &rarr; PaymentFailedEvent</text>
+        <text class="t-sub" x="46" y="618">2. Order Service: INVENTORY_RESERVED &rarr; CANCELLED</text>
+        <text class="t-sub" x="46" y="638">3. ReleaseInventoryCommand &rarr; Inventory Service</text>
+        <text class="t-green" x="46" y="662">available_quantity: 498 &rarr; 500 | reserved_quantity: 2 &rarr; 0</text>
+      </g>
+
+      <!-- GLOWING PARTICLE + LABEL (CLICKABLE) -->
+      <g id="particleGroup" style="display:none;" title="Click to inspect exact payload flowing">
+        <circle id="pHalo" r="14" fill="#22d3ee" opacity="0.28" filter="url(#glowBlur)" />
+        <circle id="pDot" r="6" fill="#ffffff" stroke="#22d3ee" stroke-width="2" />
+        <rect id="pTagBg" x="-85" y="-34" width="170" height="22" rx="11" fill="#091224" stroke="#22d3ee" stroke-width="1.5" />
+        <text id="pTagTxt" x="0" y="-19" fill="#ffffff" font-size="10.5" font-weight="700" font-family="Consolas, monospace" text-anchor="middle">Event</text>
+      </g>
+    </svg>
+  </div>
+
+  <!-- RIGHT INSPECTOR -->
+  <div class="side">
+    <div class="side-box">
+      <h2>
+        <span id="scName">End-to-End Happy Path</span>
+        <span class="badge-step" id="stepNum">1 / 8</span>
+      </h2>
+      <div class="narration" id="narration">Loading...</div>
+      <div style="display:flex; gap:8px; margin-bottom:10px;">
+        <button class="btn primary" id="btnInspectPayload" style="flex:1;">Inspect Flowing Data</button>
+      </div>
+      <div class="tl" id="tlList"></div>
+    </div>
+
+    <div class="side-box">
+      <h2>
+        <span>Live Table &amp; Stock State</span>
+        <button class="btn" id="btnViewAllDb" style="padding:4px 9px; font-size:0.74rem;">All DB Tables</button>
+      </h2>
+      <div class="kv-list">
+        <div class="kv"><strong>orders_db.orders</strong><span id="kvOrder">— (not yet created)</span></div>
+        <div class="kv"><strong>inventory_db.inventory_items</strong><span id="kvInv">avail: 500 | reserved: 0 | total: 500</span></div>
+        <div class="kv"><strong>inventory_reservations</strong><span id="kvRes">-</span></div>
+        <div class="kv"><strong>payments_db.payments</strong><span id="kvPay">-</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- PAYLOAD INSPECTOR MODAL -->
+<div class="modal-backdrop" id="payloadModal">
+  <div class="modal-card" style="max-width:700px;">
+    <div class="modal-head">
+      <h3 id="payloadModalTitle">Flowing Data Payload</h3>
+      <button class="btn" onclick="closeModal('payloadModal')">Close</button>
+    </div>
+    <div class="modal-body">
+      <p id="payloadModalSub" style="color:var(--muted); margin-bottom:10px;"></p>
+      <pre class="json-box" id="payloadJson"></pre>
+    </div>
+  </div>
+</div>
+
+<!-- FULL DATABASE SNAPSHOT MODAL -->
+<div class="modal-backdrop" id="dbModal">
+  <div class="modal-card">
+    <div class="modal-head">
+      <h3 id="dbModalTitle">All Database Tables — Live Snapshot</h3>
+      <button class="btn" onclick="closeModal('dbModal')">Close</button>
+    </div>
+    <div class="modal-body" id="dbModalBody"></div>
+  </div>
+</div>
+
+<script>
+  const tracks = {
+    c_gw: "M 190 270 L 295 270",
+    gw_ord: "M 380 230 L 380 125 L 470 125",
+    ord_odb: "M 590 165 L 590 545",
+    odb_out: "M 630 600 L 830 600 L 830 390",
+    out_rel: "M 945 270 L 995 270",
+    rel_kaf: "M 1055 320 L 1055 415",
+    kaf_inv: "M 970 466 L 710 466 L 710 410 L 695 410",
+    inv_idb: "M 650 455 L 650 545",
+    kaf_ord: "M 970 495 L 705 495 L 705 140 L 695 140",
+    kaf_pay: "M 1250 466 L 1265 466 L 1265 125 L 1250 125",
+    pay_pdb: "M 1165 170 L 1165 545 L 1015 630",
+    pay_ord_fail: "M 1030 105 L 695 105"
+  };
+
+  const scenarios = {
+    happy: {
+      name: "1. End-to-End Happy Path",
+      rollbackBox: false,
+      steps: [
+        { tr: "c_gw", lbl: "POST /api/v1/orders", nodes: ["n-snippet", "n-client", "n-gateway"], cls: "glow-cyan",
+          desc: "Client sends JWT-authenticated POST /api/v1/orders (2x sku_flash_001) to API Gateway.",
+          kv: { o: "— (not yet created)", i: "avail: 500 | reserved: 0 | total: 500", r: "-", p: "-" },
+          ui: { ord: "Routing...", inv: "avail: 500 | res: 0", pay: "Status: READY", ob1: "-", ob2: "-", ob3: "-" } },
+        { tr: "gw_ord", lbl: "/api/v1/orders/**", nodes: ["n-gateway", "n-order"], cls: "glow-blue",
+          desc: "API Gateway verifies RS256 JWT and routes request to Order Service :8081.",
+          kv: { o: "— (not yet created)", i: "avail: 500 | reserved: 0 | total: 500", r: "-", p: "-" },
+          ui: { ord: "Validating...", inv: "avail: 500 | res: 0", pay: "Status: READY", ob1: "-", ob2: "-", ob3: "-" } },
+        { tr: "ord_odb", lbl: "ACID Tx (Order + Outbox)", nodes: ["n-order", "n-odb", "n-outbox-panel"], cls: "glow-cyan",
+          desc: "Order Service saves Order (PENDING) + outbox_events (ReserveInventoryCommand) in 1 ACID PostgreSQL transaction.",
+          kv: { o: "PENDING", i: "avail: 500 | reserved: 0 | total: 500", r: "-", p: "-" },
+          ui: { ord: "Status: PENDING", inv: "avail: 500 | res: 0", pay: "Status: READY", ob1: "ReserveInventory | PENDING", ob2: "AuthorizePayment | -", ob3: "CommitInventory | -" } },
+        { tr: "out_rel", lbl: "FOR UPDATE SKIP LOCKED", nodes: ["n-outbox-panel", "n-relay"], cls: "glow-cyan",
+          desc: "Outbox Relay polls PENDING rows every 500ms using FOR UPDATE SKIP LOCKED.",
+          kv: { o: "PENDING", i: "avail: 500 | reserved: 0 | total: 500", r: "-", p: "-" },
+          ui: { ord: "Status: PENDING", inv: "avail: 500 | res: 0", pay: "Status: READY", ob1: "ReserveInventory | RELAYING", ob2: "AuthorizePayment | -", ob3: "CommitInventory | -" } },
+        { tr: "rel_kaf", lbl: "ReserveInventoryCommand", nodes: ["n-relay", "n-kafka"], cls: "glow-amber",
+          desc: "Outbox Relay publishes ReserveInventoryCommand to Kafka topic order.commands.",
+          kv: { o: "PENDING", i: "avail: 500 | reserved: 0 | total: 500", r: "-", p: "-" },
+          ui: { ord: "Status: PENDING", inv: "avail: 500 | res: 0", pay: "Status: READY", ob1: "ReserveInventory | PUBLISHED", ob2: "AuthorizePayment | -", ob3: "CommitInventory | -" } },
+        { tr: "kaf_inv", lbl: "Lock & Reserve (500->498)", nodes: ["n-kafka", "n-inventory", "n-idb"], cls: "glow-purple",
+          desc: "Inventory Service locks SKU row (SELECT FOR UPDATE), reserves 2 units (500 -> 498), and emits InventoryReservedEvent.",
+          kv: { o: "PENDING", i: "avail: 498 | reserved: 2 | total: 500", r: "RESERVED", p: "-" },
+          ui: { ord: "Status: PENDING", inv: "avail: 498 | res: 2", pay: "Status: READY", ob1: "ReserveInventory | PUBLISHED", ob2: "AuthorizePayment | PENDING", ob3: "CommitInventory | -" } },
+        { tr: "kaf_pay", lbl: "AuthorizePaymentCommand", nodes: ["n-kafka", "n-payment", "n-pdb"], cls: "glow-amber",
+          desc: "Order Service moves to INVENTORY_RESERVED and triggers Payment Service -> AUTHORIZED in payments_db.",
+          kv: { o: "INVENTORY_RESERVED", i: "avail: 498 | reserved: 2 | total: 500", r: "RESERVED", p: "AUTHORIZED" },
+          ui: { ord: "Status: INV_RESERVED", inv: "avail: 498 | res: 2", pay: "Status: AUTHORIZED", ob1: "ReserveInventory | PUBLISHED", ob2: "AuthorizePayment | PUBLISHED", ob3: "CommitInventory | PENDING" } },
+        { tr: "kaf_ord", lbl: "CONFIRMED + COMMITTED!", nodes: ["n-kafka", "n-order", "n-inventory", "n-idb"], cls: "glow-green", color: "green",
+          desc: "Order Service marks Order CONFIRMED and CommitInventoryCommand commits stock (reserved: 2 -> 0, total: 500 -> 498).",
+          kv: { o: "CONFIRMED", i: "avail: 498 | reserved: 0 | total: 498", r: "COMMITTED", p: "AUTHORIZED" },
+          ui: { ord: "Status: CONFIRMED", inv: "avail: 498 | res: 0", pay: "Status: AUTHORIZED", ob1: "ReserveInventory | PUBLISHED", ob2: "AuthorizePayment | PUBLISHED", ob3: "CommitInventory | PUBLISHED" } }
+      ]
+    },
+    rollback: {
+      name: "2. Compensating Rollback Flow",
+      rollbackBox: true,
+      steps: [
+        { tr: "c_gw", lbl: "POST /orders (pm_tok_decline)", nodes: ["n-snippet", "n-client", "n-gateway"], cls: "glow-cyan",
+          desc: "Client sends POST /api/v1/orders with pm_tok_decline (simulating a card that will decline) to API Gateway.",
+          kv: { o: "— (not yet created)", i: "avail: 500 | reserved: 0 | total: 500", r: "-", p: "-" },
+          ui: { ord: "Routing...", inv: "avail: 500 | res: 0", pay: "Status: READY", ob1: "-", ob2: "-", ob3: "-" } },
+        { tr: "gw_ord", lbl: "/api/v1/orders/**", nodes: ["n-gateway", "n-order"], cls: "glow-blue",
+          desc: "API Gateway verifies RS256 JWT and forwards request to Order Service :8081.",
+          kv: { o: "— (not yet created)", i: "avail: 500 | reserved: 0 | total: 500", r: "-", p: "-" },
+          ui: { ord: "Validating...", inv: "avail: 500 | res: 0", pay: "Status: READY", ob1: "-", ob2: "-", ob3: "-" } },
+        { tr: "ord_odb", lbl: "ACID Tx (Order + Outbox)", nodes: ["n-order", "n-odb", "n-outbox-panel"], cls: "glow-cyan",
+          desc: "Order Service saves Order (PENDING) + outbox_events (ReserveInventoryCommand) in orders_db.",
+          kv: { o: "PENDING", i: "avail: 500 | reserved: 0 | total: 500", r: "-", p: "-" },
+          ui: { ord: "Status: PENDING", inv: "avail: 500 | res: 0", pay: "Status: READY", ob1: "ReserveInventory | PENDING", ob2: "-", ob3: "-" } },
+        { tr: "rel_kaf", lbl: "ReserveInventoryCommand", nodes: ["n-outbox-panel", "n-relay", "n-kafka"], cls: "glow-amber",
+          desc: "Outbox Relay polls PENDING row and publishes ReserveInventoryCommand to Kafka.",
+          kv: { o: "PENDING", i: "avail: 500 | reserved: 0 | total: 500", r: "-", p: "-" },
+          ui: { ord: "Status: PENDING", inv: "avail: 500 | res: 0", pay: "Status: READY", ob1: "ReserveInventory | PUBLISHED", ob2: "-", ob3: "-" } },
+        { tr: "kaf_inv", lbl: "Reserve Stock (500->498)", nodes: ["n-kafka", "n-inventory", "n-idb"], cls: "glow-purple",
+          desc: "Inventory Service reserves 2 units (avail: 500 -> 498, reserved: 0 -> 2) and emits InventoryReservedEvent.",
+          kv: { o: "PENDING", i: "avail: 498 | reserved: 2 | total: 500", r: "RESERVED", p: "-" },
+          ui: { ord: "Status: PENDING", inv: "avail: 498 | res: 2", pay: "Status: READY", ob1: "ReserveInventory | PUBLISHED", ob2: "AuthorizePayment | PENDING", ob3: "-" } },
+        { tr: "kaf_ord", lbl: "InventoryReservedEvent", nodes: ["n-kafka", "n-order", "n-odb"], cls: "glow-blue",
+          desc: "Order Service updates Order -> INVENTORY_RESERVED and enqueues AuthorizePaymentCommand.",
+          kv: { o: "INVENTORY_RESERVED", i: "avail: 498 | reserved: 2 | total: 500", r: "RESERVED", p: "-" },
+          ui: { ord: "Status: INV_RESERVED", inv: "avail: 498 | res: 2", pay: "Status: READY", ob1: "ReserveInventory | PUBLISHED", ob2: "AuthorizePayment | PUBLISHED", ob3: "-" } },
+        { tr: "kaf_pay", lbl: "Card Declined (pm_tok_decline)", nodes: ["n-kafka", "n-payment", "n-pdb"], cls: "glow-red", color: "red",
+          desc: "Payment Service declines pm_tok_decline -> saves FAILED in payments_db + emits PaymentFailedEvent.",
+          kv: { o: "INVENTORY_RESERVED", i: "avail: 498 | reserved: 2 | total: 500", r: "RESERVED", p: "FAILED (CARD_DECLINED)" },
+          ui: { ord: "Status: INV_RESERVED", inv: "avail: 498 | res: 2", pay: "Status: CARD_DECLINED", ob1: "ReserveInventory | PUBLISHED", ob2: "PaymentFailed | PUBLISHED", ob3: "ReleaseInventory | PENDING" } },
+        { tr: "pay_ord_fail", lbl: "PaymentFailedEvent", nodes: ["n-payment", "n-order", "n-odb"], cls: "glow-red", color: "red",
+          desc: "Order Service consumes PaymentFailedEvent -> marks Order CANCELLED and enqueues ReleaseInventoryCommand.",
+          kv: { o: "CANCELLED (CARD_DECLINED)", i: "avail: 498 | reserved: 2 | total: 500", r: "RESERVED", p: "FAILED (CARD_DECLINED)" },
+          ui: { ord: "PENDING -> CANCELLED", inv: "avail: 498 | res: 2", pay: "Status: CARD_DECLINED", ob1: "ReserveInventory | PUBLISHED", ob2: "PaymentFailed | PUBLISHED", ob3: "ReleaseInventory | PENDING" } },
+        { tr: "kaf_inv", lbl: "ReleaseInventoryCommand", nodes: ["n-kafka", "n-inventory", "n-idb"], cls: "glow-green", color: "green",
+          desc: "Compensating Rollback: Inventory Service releases the hold (available: 498 -> 500, reserved: 2 -> 0, status = RELEASED). Zero stock leaked!",
+          kv: { o: "CANCELLED (CARD_DECLINED)", i: "avail: 500 | reserved: 0 | total: 500", r: "RELEASED", p: "FAILED (CARD_DECLINED)" },
+          ui: { ord: "Status: CANCELLED", inv: "avail: 500 | res: 0", pay: "Status: CARD_DECLINED", ob1: "ReserveInventory | PUBLISHED", ob2: "PaymentFailed | PUBLISHED", ob3: "ReleaseInventory | PUBLISHED" } }
+      ]
+    },
+    nostock: {
+      name: "3. Insufficient Stock (Abort)",
+      rollbackBox: false,
+      steps: [
+        { tr: "c_gw", lbl: "POST /orders (qty: 999)", nodes: ["n-snippet", "n-client", "n-gateway"], cls: "glow-cyan",
+          desc: "Client requests 999 units of sku_flash_001 (only 500 in stock) via API Gateway.",
+          kv: { o: "— (not yet created)", i: "avail: 500 | reserved: 0 | total: 500", r: "-", p: "-" },
+          ui: { ord: "Routing...", inv: "avail: 500 | res: 0", pay: "Status: READY", ob1: "-", ob2: "-", ob3: "-" } },
+        { tr: "gw_ord", lbl: "/api/v1/orders/**", nodes: ["n-gateway", "n-order"], cls: "glow-blue",
+          desc: "API Gateway validates JWT and forwards request to Order Service :8081.",
+          kv: { o: "— (not yet created)", i: "avail: 500 | reserved: 0 | total: 500", r: "-", p: "-" },
+          ui: { ord: "Validating...", inv: "avail: 500 | res: 0", pay: "Status: READY", ob1: "-", ob2: "-", ob3: "-" } },
+        { tr: "ord_odb", lbl: "ACID Tx (Order + Outbox)", nodes: ["n-order", "n-odb", "n-outbox-panel"], cls: "glow-cyan",
+          desc: "Order Service saves Order (PENDING) + ReserveInventoryCommand in orders_db.",
+          kv: { o: "PENDING", i: "avail: 500 | reserved: 0 | total: 500", r: "-", p: "-" },
+          ui: { ord: "Status: PENDING", inv: "avail: 500 | res: 0", pay: "Status: READY", ob1: "ReserveInventory | PENDING", ob2: "-", ob3: "-" } },
+        { tr: "rel_kaf", lbl: "ReserveInventoryCommand", nodes: ["n-outbox-panel", "n-relay", "n-kafka"], cls: "glow-amber",
+          desc: "Outbox Relay polls PENDING row and publishes ReserveInventoryCommand to order.commands.",
+          kv: { o: "PENDING", i: "avail: 500 | reserved: 0 | total: 500", r: "-", p: "-" },
+          ui: { ord: "Status: PENDING", inv: "avail: 500 | res: 0", pay: "Status: READY", ob1: "ReserveInventory | PUBLISHED", ob2: "-", ob3: "-" } },
+        { tr: "kaf_inv", lbl: "Insufficient Stock!", nodes: ["n-kafka", "n-inventory", "n-idb"], cls: "glow-red", color: "red",
+          desc: "Inventory Service locks SKU row (FOR UPDATE), sees available (500) < 999, and enqueues InventoryRejectedEvent.",
+          kv: { o: "PENDING", i: "avail: 500 | reserved: 0 | total: 500", r: "NONE", p: "-" },
+          ui: { ord: "Status: PENDING", inv: "avail: 500 | res: 0", pay: "Status: NOT CALLED", ob1: "ReserveInventory | PUBLISHED", ob2: "InventoryRejected | PENDING", ob3: "-" } },
+        { tr: "kaf_ord", lbl: "InventoryRejectedEvent -> CANCELLED", nodes: ["n-kafka", "n-order", "n-odb"], cls: "glow-red", color: "red",
+          desc: "Order Service consumes InventoryRejectedEvent and marks Order CANCELLED (INSUFFICIENT_STOCK). Payment Service is never called!",
+          kv: { o: "CANCELLED (INSUFFICIENT_STOCK)", i: "avail: 500 | reserved: 0 | total: 500", r: "NONE", p: "-" },
+          ui: { ord: "Status: CANCELLED", inv: "avail: 500 | res: 0", pay: "Status: NOT CALLED", ob1: "ReserveInventory | PUBLISHED", ob2: "InventoryRejected | PUBLISHED", ob3: "-" } }
+      ]
+    },
+    dedup: {
+      name: "4. Idempotent Consumer (End-to-End)",
+      rollbackBox: false,
+      steps: [
+        { tr: "c_gw", lbl: "POST /api/v1/orders", nodes: ["n-snippet", "n-client", "n-gateway"], cls: "glow-cyan",
+          desc: "Client places order -> Gateway routes to Order Service -> Order saved as PENDING.",
+          kv: { o: "— (not yet created)", i: "avail: 500 | reserved: 0 | total: 500", r: "-", p: "-" },
+          ui: { ord: "Routing...", inv: "avail: 500 | res: 0", pay: "Status: READY", ob1: "-", ob2: "-", ob3: "-" } },
+        { tr: "rel_kaf", lbl: "Reserve + Authorize", nodes: ["n-outbox-panel", "n-relay", "n-kafka"], cls: "glow-amber",
+          desc: "Outbox Relay publishes commands; Inventory reserves 2 units (500 -> 498) and Payment authorizes once.",
+          kv: { o: "INVENTORY_RESERVED", i: "avail: 498 | reserved: 2 | total: 500", r: "RESERVED", p: "AUTHORIZED" },
+          ui: { ord: "Status: INV_RESERVED", inv: "avail: 498 | res: 2", pay: "Status: AUTHORIZED", ob1: "ReserveInventory | PUBLISHED", ob2: "AuthorizePayment | PUBLISHED", ob3: "-" } },
+        { tr: "kaf_pay", lbl: "Duplicate Event (Same eventId)", nodes: ["n-kafka", "n-payment", "n-pdb"], cls: "glow-amber", color: "amber",
+          desc: "Kafka redelivers the same AuthorizePaymentCommand (network glitch before offset commit). processed_events.existsById(eventId) is TRUE -> Safely ignored! Zero double charge.",
+          kv: { o: "INVENTORY_RESERVED", i: "avail: 498 | reserved: 2 | total: 500", r: "RESERVED", p: "AUTHORIZED (No Duplicate!)" },
+          ui: { ord: "Status: INV_RESERVED", inv: "avail: 498 | res: 2", pay: "Idempotent Skip!", ob1: "ReserveInventory | PUBLISHED", ob2: "AuthorizePayment | PUBLISHED", ob3: "CommitInventory | PENDING" } },
+        { tr: "kaf_ord", lbl: "CONFIRMED + COMMITTED", nodes: ["n-kafka", "n-order", "n-inventory", "n-idb"], cls: "glow-green", color: "green",
+          desc: "Saga completes cleanly: Order is CONFIRMED and Inventory is COMMITTED (avail: 498, total: 498) with exactly 1 payment.",
+          kv: { o: "CONFIRMED", i: "avail: 498 | reserved: 0 | total: 498", r: "COMMITTED", p: "AUTHORIZED (1x)" },
+          ui: { ord: "Status: CONFIRMED", inv: "avail: 498 | res: 0", pay: "Status: AUTHORIZED", ob1: "ReserveInventory | PUBLISHED", ob2: "AuthorizePayment | PUBLISHED", ob3: "CommitInventory | PUBLISHED" } }
+      ]
+    },
+    pending: {
+      name: "5. Pending Roadmap (End-to-End)",
+      rollbackBox: false,
+      steps: [
+        { tr: "c_gw", lbl: "POST /orders + Idempotency-Key", nodes: ["n-snippet", "n-client", "n-gateway", "n-odb"], cls: "glow-purple", color: "purple",
+          desc: "Planned: Client sends Idempotency-Key header. Gateway/Order Service hashes payload (SHA-256) in idempotency_records (409 on mismatch, cached response on replay).",
+          kv: { o: "PENDING (idempotency_records)", i: "avail: 500 | reserved: 0 | total: 500", r: "-", p: "-" },
+          ui: { ord: "Idempotency Checked", inv: "avail: 500 | res: 0", pay: "Status: READY", ob1: "ReserveInventory | PENDING", ob2: "-", ob3: "-" } },
+        { tr: "kaf_inv", lbl: "Redis 7 Atomic Lua Hold", nodes: ["n-kafka", "n-inventory", "n-idb"], cls: "glow-amber", color: "amber",
+          desc: "Planned: Inventory Service runs sub-millisecond Redis 7 Lua script + Postgres hold with scheduled TTL sweep to expire stale RESERVED holds.",
+          kv: { o: "INVENTORY_RESERVED", i: "Redis Lua + Postgres (498)", r: "RESERVED (TTL 300s)", p: "-" },
+          ui: { ord: "Status: INV_RESERVED", inv: "Redis Lua: 500->498", pay: "Status: READY", ob1: "ReserveInventory | PUBLISHED", ob2: "AuthorizePayment | PENDING", ob3: "-" } },
+        { tr: "kaf_pay", lbl: "Resilience4j Payment Auth", nodes: ["n-kafka", "n-payment", "n-pdb"], cls: "glow-green", color: "green",
+          desc: "Planned: Payment Service wraps PSP call with Resilience4j @CircuitBreaker, @Retry, @TimeLimiter -> AUTHORIZED -> Order CONFIRMED.",
+          kv: { o: "CONFIRMED", i: "avail: 498 | reserved: 0 | total: 498", r: "COMMITTED", p: "AUTHORIZED" },
+          ui: { ord: "Status: CONFIRMED", inv: "avail: 498 | res: 0", pay: "Resilience4j OK", ob1: "ReserveInventory | PUBLISHED", ob2: "AuthorizePayment | PUBLISHED", ob3: "CommitInventory | PUBLISHED" } },
+        { tr: "gw_ord", lbl: "POST /orders/{id}/cancel", nodes: ["n-client", "n-gateway", "n-order", "n-odb"], cls: "glow-red", color: "red",
+          desc: "Planned: Customer cancels order -> 202 Accepted (CANCELLATION_PENDING) -> Order Service triggers ReleaseInventoryCommand + Payment Refund.",
+          kv: { o: "CANCELLATION_PENDING", i: "avail: 498 | reserved: 0 | total: 498", r: "COMMITTED", p: "AUTHORIZED" },
+          ui: { ord: "CANCELLATION_PENDING", inv: "Releasing...", pay: "Refunding...", ob1: "ReleaseInventory | PENDING", ob2: "RefundPayment | PENDING", ob3: "W3C traceparent" } },
+        { tr: "pay_ord_fail", lbl: "Stock Restored + Refunded", nodes: ["n-payment", "n-pdb", "n-inventory", "n-idb"], cls: "glow-green", color: "green",
+          desc: "Planned: POST /api/v1/payments/{id}/refund inserts payment_refunds (COMPLETED) and stock is restored (498 -> 500). Order -> CANCELLED.",
+          kv: { o: "CANCELLED (USER_CANCELLED)", i: "avail: 500 | reserved: 0 | total: 500", r: "RELEASED", p: "REFUNDED (payment_refunds)" },
+          ui: { ord: "Status: CANCELLED", inv: "avail: 500 | res: 0", pay: "Status: REFUNDED", ob1: "ReleaseInventory | PUBLISHED", ob2: "RefundPayment | PUBLISHED", ob3: "DLT + Grafana OK" } }
+      ]
+    }
+  };
+
+  let curSc = "happy";
+  let curStep = 0;
+  let playing = true;
+  let speed = 1;
+  let startT = null;
+
+  const activeTrack = document.getElementById("activeTrack");
+  const particleGroup = document.getElementById("particleGroup");
+  const pTagTxt = document.getElementById("pTagTxt");
+  const pTagBg = document.getElementById("pTagBg");
+  const pDot = document.getElementById("pDot");
+  const pHalo = document.getElementById("pHalo");
+
+  function clearGlows() {
+    document.querySelectorAll(".card-glass").forEach(el => {
+      el.classList.remove("glow-cyan", "glow-blue", "glow-purple", "glow-amber", "glow-green", "glow-red");
+    });
+  }
+
+  function renderStep(idx) {
+    const sc = scenarios[curSc];
+    curStep = ((idx % sc.steps.length) + sc.steps.length) % sc.steps.length;
+    const st = sc.steps[curStep];
+
+    document.getElementById("scName").textContent = sc.name;
+    document.getElementById("stepNum").textContent = `${curStep + 1} / ${sc.steps.length}`;
+    document.getElementById("narration").textContent = st.desc;
+    document.getElementById("rollbackBanner").style.display = sc.rollbackBox ? "block" : "none";
+
+    // Side DB snapshot
+    document.getElementById("kvOrder").textContent = st.kv.o;
+    document.getElementById("kvInv").textContent = st.kv.i;
+    document.getElementById("kvRes").textContent = st.kv.r;
+    document.getElementById("kvPay").textContent = st.kv.p;
+
+    // In-diagram live text
+    document.getElementById("orderBadge").textContent = st.ui.ord;
+    document.getElementById("invBadge").textContent = st.ui.inv;
+    document.getElementById("payBadge").textContent = st.ui.pay;
+    document.getElementById("tblOutbox1").textContent = st.ui.ob1;
+    document.getElementById("tblOutbox2").textContent = st.ui.ob2;
+    document.getElementById("tblOutbox3").textContent = st.ui.ob3;
+
+    // Timeline
+    document.getElementById("tlList").innerHTML = sc.steps.map((s, i) => `
+      <div class="tl-row ${i === curStep ? 'active' : ''}" onclick="jump(${i})">
+        <span>${i + 1}.</span><span>${s.lbl}</span>
+      </div>
+    `).join("");
+
+    // Glows
+    clearGlows();
+    st.nodes.forEach(nid => {
+      const g = document.getElementById(nid);
+      if (!g) return;
+      g.querySelectorAll(".card-glass").forEach(r => r.classList.add(st.cls || "glow-cyan"));
+    });
+
+    // Track & Particle
+    const d = tracks[st.tr];
+    activeTrack.setAttribute("d", d);
+    activeTrack.setAttribute("class", "track-glow " + (st.color || ""));
+    activeTrack.style.display = "block";
+
+    const accentHex = st.color === "red" ? "#ef4444" : st.color === "green" ? "#10b981" : st.color === "amber" ? "#f59e0b" : st.color === "purple" ? "#8b5cf6" : "#22d3ee";
+    pHalo.setAttribute("fill", accentHex);
+    pDot.setAttribute("stroke", accentHex);
+    pTagBg.setAttribute("stroke", accentHex);
+
+    pTagTxt.textContent = st.lbl;
+    const w = Math.max(130, st.lbl.length * 7.2 + 24);
+    pTagBg.setAttribute("width", w);
+    pTagBg.setAttribute("x", -w / 2);
+    particleGroup.style.display = "block";
+
+    startT = performance.now();
+  }
+
+  window.jump = function(i) { renderStep(i); };
+
+  function loop(now) {
+    if (playing && startT !== null) {
+      const dur = 2400 / speed;
+      const elapsed = now - startT;
+      const pct = Math.min(1, elapsed / dur);
+      const len = activeTrack.getTotalLength();
+      if (len > 0) {
+        const pt = activeTrack.getPointAtLength(pct * len);
+        particleGroup.setAttribute("transform", `translate(${pt.x}, ${pt.y})`);
+      }
+      if (elapsed >= dur) {
+        renderStep(curStep + 1);
+      }
+    }
+    requestAnimationFrame(loop);
+  }
+
+  document.querySelectorAll(".tabs-bar .btn").forEach(b => {
+    b.addEventListener("click", () => {
+      document.querySelectorAll(".tabs-bar .btn").forEach(x => x.classList.remove("active"));
+      b.classList.add("active");
+      curSc = b.dataset.sc;
+      renderStep(0);
+    });
+  });
+
+  document.getElementById("btnPlay").addEventListener("click", (e) => {
+    playing = !playing;
+    e.target.innerHTML = playing ? "&#9646;&#9646; Pause" : "&#9654; Play";
+    if (playing) startT = performance.now();
+  });
+  document.getElementById("btnNext").addEventListener("click", () => renderStep(curStep + 1));
+  document.getElementById("btnPrev").addEventListener("click", () => renderStep(curStep - 1));
+  document.getElementById("btnReset").addEventListener("click", () => renderStep(0));
+  document.getElementById("btnSpeed").addEventListener("click", (e) => {
+    speed = speed === 1 ? 2 : speed === 2 ? 0.5 : 1;
+    e.target.textContent = `Speed: ${speed}x`;
+  });
+
+  renderStep(0);
+  requestAnimationFrame(loop);
+
+  // ==================== PAYLOAD & FULL DB INSPECTOR LOGIC ====================
+  function pauseForModal() {
+    if (playing) {
+      playing = false;
+      document.getElementById("btnPlay").innerHTML = "&#9654; Play";
+    }
+  }
+
+  window.closeModal = function(id) {
+    document.getElementById(id).classList.remove("open");
+  };
+
+  function getPayloadForStep(st) {
+    const lbl = st.lbl;
+    const token = curSc === "rollback" ? "pm_tok_decline" : "pm_tok_visa_4242";
+    const qty = curSc === "nostock" ? 999 : 2;
+    const amt = qty * 4999;
+
+    if (lbl.includes("POST /")) {
+      return {
+        title: "HTTP Request: " + lbl,
+        sub: "Sent from Client -> api-gateway (:8080) with RS256 Bearer JWT",
+        data: {
+          method: "POST",
+          url: lbl.includes("cancel") ? "/api/v1/orders/7f8a9c10-.../cancel" : "/api/v1/orders",
+          headers: {
+            Authorization: "Bearer eyJhbGciOiJSUzI1NiJ9...",
+            "Content-Type": "application/json",
+            "X-Request-ID": "4bf92f35-77b3-4da6-a3ce-929d0e0e4736",
+            ...(curSc === "pending" ? { "Idempotency-Key": "idem-9f8e7d6c-1234" } : {})
+          },
+          body: lbl.includes("cancel")
+            ? { reason: "USER_CANCELLED" }
+            : { currency: "USD", paymentMethodToken: token, items: [{ skuId: "sku_flash_001", quantity: qty, unitPriceCents: 4999 }] }
+        }
+      };
+    }
+    if (lbl.includes("ReserveInventoryCommand") || lbl.includes("Reserve + Authorize")) {
+      return {
+        title: "Kafka EventEnvelope: ReserveInventoryCommand",
+        sub: "Topic: order.commands | Key: 7f8a9c10-22b4-4e6d-9a11-001122334455",
+        data: {
+          eventId: "e1a2b3c4-1111-2222-3333-444455556666",
+          eventType: "ReserveInventoryCommand",
+          aggregateType: "ORDER",
+          aggregateId: "7f8a9c10-22b4-4e6d-9a11-001122334455",
+          traceId: "4bf92f35-77b3-4da6-a3ce-929d0e0e4736",
+          payload: { orderId: "7f8a9c10-22b4-4e6d-9a11-001122334455", customerId: "cust_98412", totalAmountCents: amt, currency: "USD", items: [{ skuId: "sku_flash_001", quantity: qty, unitPriceCents: 4999 }] }
+        }
+      };
+    }
+    if (lbl.includes("InventoryReservedEvent") || lbl.includes("Lock & Reserve")) {
+      return {
+        title: "Kafka EventEnvelope: InventoryReservedEvent",
+        sub: "Topic: inventory.events | Key: 7f8a9c10-22b4-4e6d-9a11-001122334455",
+        data: {
+          eventId: "f2b3c4d5-2222-3333-4444-555566667777",
+          eventType: "InventoryReservedEvent",
+          aggregateType: "ORDER",
+          aggregateId: "7f8a9c10-22b4-4e6d-9a11-001122334455",
+          payload: { orderId: "7f8a9c10-22b4-4e6d-9a11-001122334455", reservationId: "res_a1b2c3d4e5f6", expiresAt: "2026-12-15T18:41:00Z" }
+        }
+      };
+    }
+    if (lbl.includes("AuthorizePaymentCommand") || lbl.includes("Card Declined") || lbl.includes("Duplicate Event")) {
+      return {
+        title: "Kafka EventEnvelope: AuthorizePaymentCommand",
+        sub: "Topic: order.commands | Key: 7f8a9c10-22b4-4e6d-9a11-001122334455",
+        data: {
+          eventId: "a3c4d5e6-3333-4444-5555-666677778888",
+          eventType: "AuthorizePaymentCommand",
+          aggregateId: "7f8a9c10-22b4-4e6d-9a11-001122334455",
+          payload: { orderId: "7f8a9c10-22b4-4e6d-9a11-001122334455", customerId: "cust_98412", amountCents: amt, currency: "USD", paymentMethodToken: token }
+        }
+      };
+    }
+    if (lbl.includes("PaymentFailedEvent")) {
+      return {
+        title: "Kafka EventEnvelope: PaymentFailedEvent",
+        sub: "Topic: payment.events | Key: 7f8a9c10-22b4-4e6d-9a11-001122334455",
+        data: {
+          eventId: "b4d5e6f7-4444-5555-6666-777788889999",
+          eventType: "PaymentFailedEvent",
+          aggregateId: "7f8a9c10-22b4-4e6d-9a11-001122334455",
+          payload: { orderId: "7f8a9c10-22b4-4e6d-9a11-001122334455", reason: "CARD_DECLINED" }
+        }
+      };
+    }
+    if (lbl.includes("ReleaseInventoryCommand")) {
+      return {
+        title: "Kafka EventEnvelope: ReleaseInventoryCommand",
+        sub: "Topic: order.commands | Key: 7f8a9c10-22b4-4e6d-9a11-001122334455",
+        data: {
+          eventId: "c5e6f7a8-5555-6666-7777-888899990000",
+          eventType: "ReleaseInventoryCommand",
+          aggregateId: "7f8a9c10-22b4-4e6d-9a11-001122334455",
+          payload: { orderId: "7f8a9c10-22b4-4e6d-9a11-001122334455", reservationId: "res_a1b2c3d4e5f6", reason: "CARD_DECLINED" }
+        }
+      };
+    }
+    return {
+      title: "Flow Data: " + lbl,
+      sub: st.desc,
+      data: {
+        step: lbl,
+        orderId: "7f8a9c10-22b4-4e6d-9a11-001122334455",
+        currentDbState: st.kv
+      }
+    };
+  }
+
+  function openPayloadModal() {
+    pauseForModal();
+    const st = scenarios[curSc].steps[curStep];
+    const p = getPayloadForStep(st);
+    document.getElementById("payloadModalTitle").textContent = p.title;
+    document.getElementById("payloadModalSub").textContent = p.sub;
+    document.getElementById("payloadJson").textContent = JSON.stringify(p.data, null, 2);
+    document.getElementById("payloadModal").classList.add("open");
+  }
+
+  function openAllDbModal() {
+    pauseForModal();
+    const st = scenarios[curSc].steps[curStep];
+    const orderNotCreated = st.kv.o.includes("not yet created");
+    const invNums = st.kv.i.match(/\d+/g) || ["500", "0", "500"];
+    const avail = invNums[0] || "500";
+    const resQty = invNums[1] || "0";
+    const total = invNums[2] || "500";
+    const resStatus = st.kv.r;
+    const payStatus = st.kv.p;
+
+    const html = `
+      <div class="db-section-title">1. orders_db (Owned by order-service)</div>
+      <table class="sample-tbl">
+        <tr><th>Table</th><th>order_id / event_id</th><th>status / event_type</th><th>details</th></tr>
+        <tr>
+          <td>orders</td>
+          <td>${orderNotCreated ? "<em>(no row yet)</em>" : "7f8a9c10-..."}</td>
+          <td>${st.kv.o}</td>
+          <td>${orderNotCreated ? "-" : "cust_98412 | $99.98 USD | res=" + (resStatus !== "-" ? "res_a1b2..." : "null")}</td>
+        </tr>
+        <tr>
+          <td>order_items</td>
+          <td>${orderNotCreated ? "<em>(no row yet)</em>" : "id=1 (7f8a9c10-...)"}</td>
+          <td>sku_flash_001</td>
+          <td>${orderNotCreated ? "-" : "qty=2 | unit_price_cents=4999"}</td>
+        </tr>
+        <tr>
+          <td>outbox_events</td>
+          <td>${orderNotCreated ? "<em>(no row yet)</em>" : "e1a2b3c4-..."}</td>
+          <td>${st.ui.ob1}</td>
+          <td>topic: order.commands</td>
+        </tr>
+        <tr>
+          <td>processed_events</td>
+          <td>${st.kv.o.includes("INVENTORY_RESERVED") || st.kv.o.includes("CONFIRMED") || st.kv.o.includes("CANCELLED") ? "f2b3c4d5-..." : "<em>(empty)</em>"}</td>
+          <td>${st.kv.o.includes("CONFIRMED") ? "PaymentAuthorizedEvent" : st.kv.o.includes("INVENTORY_RESERVED") ? "InventoryReservedEvent" : "-"}</td>
+          <td>Idempotent consumer guard</td>
+        </tr>
+      </table>
+
+      <div class="db-section-title">2. inventory_db (Owned by inventory-service)</div>
+      <table class="sample-tbl">
+        <tr><th>Table</th><th>Key</th><th>State / Quantities</th><th>Notes</th></tr>
+        <tr>
+          <td>inventory_items</td>
+          <td>sku_flash_001</td>
+          <td>avail=${avail}, reserved=${resQty}, total=${total}</td>
+          <td>CHECK (avail + reserved = total)</td>
+        </tr>
+        <tr>
+          <td>inventory_reservations</td>
+          <td>${resStatus === "-" || resStatus === "NONE" ? "<em>(no row)</em>" : "res_a1b2c3d4e5f6"}</td>
+          <td>status=${resStatus}</td>
+          <td>order_id=7f8a9c10-... (UNIQUE)</td>
+        </tr>
+        <tr>
+          <td>inventory_reservation_items</td>
+          <td>${resStatus === "-" || resStatus === "NONE" ? "<em>(no row)</em>" : "sku_flash_001"}</td>
+          <td>${resStatus === "-" || resStatus === "NONE" ? "-" : "qty=2"}</td>
+          <td>FK -> inventory_reservations</td>
+        </tr>
+      </table>
+
+      <div class="db-section-title">3. payments_db (Owned by payment-service)</div>
+      <table class="sample-tbl">
+        <tr><th>Table</th><th>Key</th><th>status</th><th>Notes</th></tr>
+        <tr>
+          <td>payments</td>
+          <td>${payStatus === "-" ? "<em>(no row yet)</em>" : "pay_99887766"}</td>
+          <td>${payStatus}</td>
+          <td>${payStatus === "-" ? "-" : "order_id=7f8a9c10-... (UNIQUE) | $99.98"}</td>
+        </tr>
+        <tr>
+          <td>processed_events</td>
+          <td>${payStatus === "-" ? "<em>(empty)</em>" : "a3c4d5e6-..."}</td>
+          <td>${payStatus === "-" ? "-" : "AuthorizePaymentCommand"}</td>
+          <td>Prevents double charge on Kafka retry</td>
+        </tr>
+      </table>
+    `;
+    document.getElementById("dbModalTitle").textContent = `All Database Tables — Step ${curStep + 1} (${st.lbl})`;
+    document.getElementById("dbModalBody").innerHTML = html;
+    document.getElementById("dbModal").classList.add("open");
+  }
+
+  document.getElementById("particleGroup").addEventListener("click", openPayloadModal);
+  document.getElementById("btnInspectPayload").addEventListener("click", openPayloadModal);
+  document.getElementById("btnViewAllDb").addEventListener("click", openAllDbModal);
+  document.querySelectorAll(".modal-backdrop").forEach(m => {
+    m.addEventListener("click", (e) => { if (e.target === m) m.classList.remove("open"); });
+  });
+</script>
+</body>
+</html>
